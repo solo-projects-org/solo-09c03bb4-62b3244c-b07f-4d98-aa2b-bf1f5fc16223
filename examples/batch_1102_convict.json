@@ -1,0 +1,7 @@
+{
+  "submitted_by": "qc-li",
+  "note": "复核组调取 MES/QMS 同分钟记录核实：1102-E2 复检合格发生在 1102-E1 返工之前",
+  "relations": [
+    {"before_event_no": "1102-E2", "after_event_no": "1102-E1"}
+  ]
+}

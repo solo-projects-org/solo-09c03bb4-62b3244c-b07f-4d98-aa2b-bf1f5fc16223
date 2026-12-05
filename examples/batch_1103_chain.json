@@ -1,0 +1,9 @@
+{
+  "submitted_by": "qc-wang",
+  "note": "三系统同分钟事件经三方流水与终端日志核实，锁定 合格→返工→放行 链条；第三条 P→L 为传递冗余，用于验证最小子集剔除",
+  "relations": [
+    {"before_event_no": "1103-E1", "after_event_no": "1103-E2"},
+    {"before_event_no": "1103-E2", "after_event_no": "1103-E3"},
+    {"before_event_no": "1103-E1", "after_event_no": "1103-E3"}
+  ]
+}

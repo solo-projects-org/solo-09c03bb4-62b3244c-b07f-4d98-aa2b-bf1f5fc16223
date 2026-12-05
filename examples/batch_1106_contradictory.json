@@ -1,0 +1,7 @@
+{
+  "submitted_by": "qc-zhao",
+  "note": "故意提交与日志分钟顺序矛盾的关系：日志中 1106-E1(14:00) 早于 1106-E3(14:04)，本批却要求 E3 在 E1 之前",
+  "relations": [
+    {"before_event_no": "1106-E3", "after_event_no": "1106-E1"}
+  ]
+}

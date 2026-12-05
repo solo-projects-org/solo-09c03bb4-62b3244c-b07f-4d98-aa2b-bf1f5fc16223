@@ -1,0 +1,16 @@
+.git
+.gitignore
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+tests/
+examples/
+scripts/
+*.db
+*.db-wal
+*.db-shm
+.coverage
+htmlcov/
+README.md

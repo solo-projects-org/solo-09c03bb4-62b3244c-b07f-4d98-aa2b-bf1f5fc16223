@@ -1,0 +1,7 @@
+{
+  "submitted_by": "qc-li",
+  "note": "引用了工单中不存在的事件号，用于演示 422 语义校验",
+  "relations": [
+    {"before_event_no": "1102-E1", "after_event_no": "NO-SUCH-E9"}
+  ]
+}

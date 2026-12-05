@@ -1,0 +1,56 @@
+services:
+  quality-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: gsb-quality-api:1.0.0
+    container_name: gsb-quality-api
+    ports:
+      - "8000:8000"
+    environment:
+      # SQLite 数据库放在命名卷中，容器重建后数据保留
+      DB_PATH: /data/quality.db
+      # 首次启动自动导入随镜像样例（之后可用 examples/requests.sh 重新导入/换报）
+      AUTO_SEED: "1"
+    volumes:
+      - quality-db:/data
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"
+      interval: 10s
+      timeout: 5s
+      start_period: 5s
+      retries: 5
+
+  # 可选：不调用 HTTP 导入，直接用 CLI 把两份样例日志写入数据库。
+  # 用法：docker compose --profile seed run --rm seed-demo
+  seed-demo:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: gsb-quality-api:1.0.0
+    container_name: gsb-quality-seed
+    profiles: ["seed"]
+    depends_on:
+      quality-api:
+        condition: service_healthy
+    environment:
+      DB_PATH: /data/quality.db
+    volumes:
+      - quality-db:/data
+    command:
+      - python
+      - -m
+      - app.cli
+      - seed
+      - --file
+      - data/sample_month_2026-11.json
+      - data/sample_month_2026-12.json
+
+volumes:
+  quality-db:
+    name: gsb-quality-db

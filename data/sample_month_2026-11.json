@@ -1,0 +1,89 @@
+{
+  "month": "2026-11",
+  "source": "monthly-workorder-log-2026-11-full-export",
+  "exported_at": "2026-12-01T02:00:00Z",
+  "description": "2026年11月完整工单日志样例：事件类型 rework=返工 / reinspection_pass=复检合格 / release=放行；minute_utc 为 UTC 分钟。",
+  "orders": [
+    {
+      "order_no": "WO-2026-11-001",
+      "title": "轴套加工-首轮未复检即放行（日志直接定案）",
+      "meta": {"workshop": "一车间", "product": "轴套", "scenario": "log_definite_r_then_l"},
+      "events": [
+        {"event_no": "1101-E1", "source_system": "MES", "serial_no": 1001, "event_type": "rework", "minute_utc": "2026-11-02T08:00:00Z"},
+        {"event_no": "1101-E2", "source_system": "QMS", "serial_no": 2001, "event_type": "release", "minute_utc": "2026-11-02T08:06:00Z"}
+      ]
+    },
+    {
+      "order_no": "WO-2026-11-002",
+      "title": "齿轮-同分钟跨系统顺序不明（1条补证即可定案）",
+      "meta": {"workshop": "二车间", "product": "齿轮", "scenario": "same_minute_cross_system_one_relation"},
+      "events": [
+        {"event_no": "1102-E1", "source_system": "MES", "serial_no": 1002, "event_type": "rework", "minute_utc": "2026-11-03T09:00:00Z"},
+        {"event_no": "1102-E2", "source_system": "QMS", "serial_no": 2002, "event_type": "reinspection_pass", "minute_utc": "2026-11-03T09:00:00Z"},
+        {"event_no": "1102-E3", "source_system": "MES", "serial_no": 1003, "event_type": "release", "minute_utc": "2026-11-03T09:02:00Z"}
+      ]
+    },
+    {
+      "order_no": "WO-2026-11-003",
+      "title": "法兰-三系统同分钟成环歧义（需2条关系锁定链）",
+      "meta": {"workshop": "一车间", "product": "法兰", "scenario": "three_way_same_minute_chain_min2"},
+      "events": [
+        {"event_no": "1103-E1", "source_system": "QMS", "serial_no": 3001, "event_type": "reinspection_pass", "minute_utc": "2026-11-04T11:30:00Z"},
+        {"event_no": "1103-E2", "source_system": "MES", "serial_no": 4001, "event_type": "rework", "minute_utc": "2026-11-04T11:30:00Z"},
+        {"event_no": "1103-E3", "source_system": "ERP", "serial_no": 5001, "event_type": "release", "minute_utc": "2026-11-04T11:30:00Z"}
+      ]
+    },
+    {
+      "order_no": "WO-2026-11-004",
+      "title": "支座-放行早于复检合格（日志直接定案）",
+      "meta": {"workshop": "三车间", "product": "支座", "scenario": "release_before_pass_fixed_minutes"},
+      "events": [
+        {"event_no": "1104-E1", "source_system": "ERP", "serial_no": 5101, "event_type": "release", "minute_utc": "2026-11-05T07:55:00Z"},
+        {"event_no": "1104-E2", "source_system": "QMS", "serial_no": 3002, "event_type": "reinspection_pass", "minute_utc": "2026-11-05T08:02:00Z"},
+        {"event_no": "1104-E3", "source_system": "MES", "serial_no": 4002, "event_type": "rework", "minute_utc": "2026-11-05T08:10:00Z"}
+      ]
+    },
+    {
+      "order_no": "WO-2026-11-005",
+      "title": "电机轴-两轮返工复检放行闭环（全部顺序合规）",
+      "meta": {"workshop": "二车间", "product": "电机轴", "scenario": "fully_compliant_two_cycles"},
+      "events": [
+        {"event_no": "1105-E1", "source_system": "MES", "serial_no": 4101, "event_type": "rework", "minute_utc": "2026-11-06T08:00:00Z"},
+        {"event_no": "1105-E2", "source_system": "QMS", "serial_no": 3101, "event_type": "reinspection_pass", "minute_utc": "2026-11-06T08:12:00Z"},
+        {"event_no": "1105-E3", "source_system": "MES", "serial_no": 4102, "event_type": "release", "minute_utc": "2026-11-06T08:20:00Z"},
+        {"event_no": "1105-E4", "source_system": "MES", "serial_no": 4103, "event_type": "rework", "minute_utc": "2026-11-06T09:00:00Z"},
+        {"event_no": "1105-E5", "source_system": "QMS", "serial_no": 3102, "event_type": "reinspection_pass", "minute_utc": "2026-11-06T09:15:00Z"},
+        {"event_no": "1105-E6", "source_system": "ERP", "serial_no": 5111, "event_type": "release", "minute_utc": "2026-11-06T09:25:00Z"}
+      ]
+    },
+    {
+      "order_no": "WO-2026-11-006",
+      "title": "销轴-先提交矛盾换报被退回，再提交正确补证",
+      "meta": {"workshop": "三车间", "product": "销轴", "scenario": "rejected_batch_then_valid_batch"},
+      "events": [
+        {"event_no": "1106-E1", "source_system": "MES", "serial_no": 4201, "event_type": "rework", "minute_utc": "2026-11-08T14:00:00Z"},
+        {"event_no": "1106-E2", "source_system": "QMS", "serial_no": 3201, "event_type": "reinspection_pass", "minute_utc": "2026-11-08T14:00:00Z"},
+        {"event_no": "1106-E3", "source_system": "MES", "serial_no": 4202, "event_type": "release", "minute_utc": "2026-11-08T14:04:00Z"}
+      ]
+    },
+    {
+      "order_no": "WO-2026-11-007",
+      "title": "箱体-12条满额日志，第二轮合格后返工即放行",
+      "meta": {"workshop": "一车间", "product": "箱体", "scenario": "max_twelve_events_fixed_violation"},
+      "events": [
+        {"event_no": "1107-E1", "source_system": "MES", "serial_no": 4301, "event_type": "rework", "minute_utc": "2026-11-10T08:00:00Z"},
+        {"event_no": "1107-E2", "source_system": "QMS", "serial_no": 3301, "event_type": "reinspection_pass", "minute_utc": "2026-11-10T08:10:00Z"},
+        {"event_no": "1107-E3", "source_system": "MES", "serial_no": 4302, "event_type": "release", "minute_utc": "2026-11-10T08:20:00Z"},
+        {"event_no": "1107-E4", "source_system": "MES", "serial_no": 4303, "event_type": "rework", "minute_utc": "2026-11-10T09:00:00Z"},
+        {"event_no": "1107-E5", "source_system": "QMS", "serial_no": 3302, "event_type": "reinspection_pass", "minute_utc": "2026-11-10T09:10:00Z"},
+        {"event_no": "1107-E6", "source_system": "MES", "serial_no": 4304, "event_type": "rework", "minute_utc": "2026-11-10T09:20:00Z"},
+        {"event_no": "1107-E7", "source_system": "ERP", "serial_no": 5301, "event_type": "release", "minute_utc": "2026-11-10T09:30:00Z"},
+        {"event_no": "1107-E8", "source_system": "QMS", "serial_no": 3303, "event_type": "reinspection_pass", "minute_utc": "2026-11-10T10:00:00Z"},
+        {"event_no": "1107-E9", "source_system": "MES", "serial_no": 4305, "event_type": "release", "minute_utc": "2026-11-10T10:10:00Z"},
+        {"event_no": "1107-E10", "source_system": "MES", "serial_no": 4306, "event_type": "rework", "minute_utc": "2026-11-10T11:00:00Z"},
+        {"event_no": "1107-E11", "source_system": "QMS", "serial_no": 3304, "event_type": "reinspection_pass", "minute_utc": "2026-11-10T11:10:00Z"},
+        {"event_no": "1107-E12", "source_system": "ERP", "serial_no": 5302, "event_type": "release", "minute_utc": "2026-11-10T11:20:00Z"}
+      ]
+    }
+  ]
+}

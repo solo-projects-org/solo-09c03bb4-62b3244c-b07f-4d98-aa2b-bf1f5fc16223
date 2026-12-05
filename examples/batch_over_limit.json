@@ -1,0 +1,13 @@
+{
+  "submitted_by": "qc-li",
+  "note": "单批 7 条，超过每单至多 6 条的上限，用于演示 422 长度校验",
+  "relations": [
+    {"before_event_no": "1101-E1", "after_event_no": "1101-E2"},
+    {"before_event_no": "1101-E2", "after_event_no": "1101-E1"},
+    {"before_event_no": "1101-E1", "after_event_no": "1101-E2"},
+    {"before_event_no": "1101-E2", "after_event_no": "1101-E1"},
+    {"before_event_no": "1101-E1", "after_event_no": "1101-E2"},
+    {"before_event_no": "1101-E2", "after_event_no": "1101-E1"},
+    {"before_event_no": "1101-E1", "after_event_no": "1101-E2"}
+  ]
+}

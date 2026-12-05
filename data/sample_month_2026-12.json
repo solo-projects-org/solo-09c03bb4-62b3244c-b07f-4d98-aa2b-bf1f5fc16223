@@ -1,0 +1,26 @@
+{
+  "month": "2026-12",
+  "source": "monthly-workorder-log-2026-12-full-export",
+  "exported_at": "2026-12-02T02:00:00Z",
+  "description": "2026年12月样例：用于验证按月隔离与月份切换。",
+  "orders": [
+    {
+      "order_no": "WO-2026-12-001",
+      "title": "衬套-仅有放行记录无复检合格（日志直接定案）",
+      "meta": {"workshop": "一车间", "product": "衬套", "scenario": "single_release_no_pass"},
+      "events": [
+        {"event_no": "1201-E1", "source_system": "ERP", "serial_no": 9001, "event_type": "release", "minute_utc": "2026-12-01T09:00:00Z"}
+      ]
+    },
+    {
+      "order_no": "WO-2026-12-002",
+      "title": "密封圈-返工复检合格后放行（合规）",
+      "meta": {"workshop": "二车间", "product": "密封圈", "scenario": "compliant_rpl"},
+      "events": [
+        {"event_no": "1202-E1", "source_system": "MES", "serial_no": 9101, "event_type": "rework", "minute_utc": "2026-12-02T10:00:00Z"},
+        {"event_no": "1202-E2", "source_system": "QMS", "serial_no": 9201, "event_type": "reinspection_pass", "minute_utc": "2026-12-02T10:20:00Z"},
+        {"event_no": "1202-E3", "source_system": "ERP", "serial_no": 9301, "event_type": "release", "minute_utc": "2026-12-02T10:35:00Z"}
+      ]
+    }
+  ]
+}

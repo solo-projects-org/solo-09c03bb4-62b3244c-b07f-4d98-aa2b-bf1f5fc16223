@@ -1,0 +1,7 @@
+{
+  "submitted_by": "qc-zhao",
+  "note": "矛盾批次被退回后，重新核实同分钟跨系统顺序：1106-E2 复检合格在 1106-E1 返工之前",
+  "relations": [
+    {"before_event_no": "1106-E2", "after_event_no": "1106-E1"}
+  ]
+}
