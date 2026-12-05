@@ -49,6 +49,22 @@ def _batch_dict(batch: sqlite3.Row | None, rel_rows: list[sqlite3.Row]) -> dict[
     }
 
 
+def _current_relation_dicts(
+    conn: sqlite3.Connection, order_row: sqlite3.Row
+) -> list[dict[str, Any]]:
+    """返回工单当前生效批次的关系（无现行补证时为空列表）。
+
+    供补证退回（409）回包在同一事务内快速取“现行补证照旧”的数据，
+    语义与 :func:`analyze_order` 输出的 ``current_relations`` 完全一致。
+    """
+
+    current_batch = db.get_batch(conn, order_row["current_batch_id"])
+    if current_batch is None or current_batch["status"] != "accepted":
+        return []
+    rel_rows = db.list_relations(conn, int(current_batch["id"]))
+    return _relation_dicts(rel_rows)
+
+
 def analyze_order(conn: sqlite3.Connection, order_row: sqlite3.Row) -> dict[str, Any]:
     """计算单工单在“日志”和“日志+现行已生效补证”两种约束集下的结论。"""
 

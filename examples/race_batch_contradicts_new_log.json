@@ -1,0 +1,7 @@
+{
+  "submitted_by": "qc-race",
+  "note": "交错演示：核实 RA-E2 复检合格发生在 RA-E1 返工之前。v1/v4 同分钟歧义日志下相容（201 生效并锁定 P<R<L）；v2 新日志已强制 E1<E2，本批在新日志下成环，必须 409 退回。",
+  "relations": [
+    {"before_event_no": "RA-E2", "after_event_no": "RA-E1"}
+  ]
+}

@@ -1,8 +1,11 @@
 """SQLite 持久层：连接、建表与月度导入 / 换报写入。
 
-所有查询都在单个连接内完成；SQLite 启用 WAL 与外键，写入为短事务，
-因此“换报期间照常查、每次读到同一份已生效数据”由读已提交的当前生效版本
-（``orders.current_batch_id`` 指向的已接受批次）保证。
+所有请求都在单个连接的单个事务内完成；SQLite 启用 WAL 与外键。写路径
+（月度重导、补证提交）统一以 ``BEGIN IMMEDIATE`` 立即取写锁，两类写操作由
+SQLite 全局串行化：补证事务拿锁后按工单号重新读取**当前**工单与事件再做
+校验，因此与月度重导交错时只会基于拿锁时刻的最新日志判定，重导删除的工单
+不可能再挂上补证批次；读路径在单事务快照内完成，重导期间照常查询且不会
+读到半批替换的数据。
 """
 
 from __future__ import annotations
@@ -127,10 +130,41 @@ def init_db(db_path: str | None = None) -> None:
 
 @contextmanager
 def transaction(db_path: str | None = None) -> Iterator[sqlite3.Connection]:
-    """写事务上下文：成功提交，异常回滚，最终关闭。"""
+    """写事务上下文：成功提交，异常回滚，最终关闭。
+
+    等价于 ``session(..., write=True)``：以 ``BEGIN IMMEDIATE`` 立即取得写锁，
+    供 CLI 等单连接写路径使用。
+    """
+
+    with session(db_path, write=True) as conn:
+        yield conn
+
+
+@contextmanager
+def session(
+    db_path: str | None = None, *, write: bool = False
+) -> Iterator[sqlite3.Connection]:
+    """请求级事务会话：整段处理在同一个事务 / 同一份快照内完成。
+
+    * ``write=True``：``BEGIN IMMEDIATE``，进入事务即取得 RESERVED 写锁。
+      月度重导与补证提交都走这一路径，SQLite 据此把两类写操作**全局串行化**：
+      后到的写事务在 ``busy_timeout`` 内等待，先到的事务提交后才拿锁，从而
+      保证补证只可能针对“拿锁时刻”的最新日志做校验，不会读到被重导替换的
+      旧工单 / 旧事件，也不会把批次挂到被删除后 rowid 被复用的别的工单上。
+    * ``write=False``：普通延迟读事务，首个 SELECT 时建立 WAL 读快照，
+      同一请求内的多条查询锚定同一份已生效数据；读不阻塞写、写不阻塞读，
+      重导进行期间查询照常返回重导前或重导后的完整快照，不会读到半批替换。
+
+    异常时回滚（无活动事务时 ``rollback`` 为空操作），正常退出时提交，
+    最终关闭连接。
+    """
 
     conn = connect(db_path)
     try:
+        if write:
+            conn.execute("BEGIN IMMEDIATE")
+        else:
+            conn.execute("BEGIN")
         yield conn
         conn.commit()
     except Exception:

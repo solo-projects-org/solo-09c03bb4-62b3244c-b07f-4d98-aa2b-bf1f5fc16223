@@ -89,14 +89,11 @@ def create_app(db_path: str | None = None) -> FastAPI:
 
     @app.get(f"{config.API_PREFIX}/months", tags=["monthly-log"])
     def list_months(request: Request):
-        conn = db.connect(request.app.state.db_path)
-        try:
+        with db.session(request.app.state.db_path) as conn:
             rows = conn.execute(
                 "SELECT month, source, imported_at, order_count, event_count "
                 "FROM months ORDER BY month"
             ).fetchall()
-        finally:
-            conn.close()
         return {
             "months": [dict(r) for r in rows],
             "count": len(rows),
@@ -119,8 +116,9 @@ def create_app(db_path: str | None = None) -> FastAPI:
         normalized = ingest.normalize_import(month, payload)
         payload_hash = db.sha256_json(payload)
 
-        conn = db.connect(request.app.state.db_path)
-        try:
+        # BEGIN IMMEDIATE：与补证提交共用同一把写锁，重导与补证不会互相穿插；
+        # 整月替换在一个事务内提交，读侧要么看到旧月份、要么看到完整新月份。
+        with db.session(request.app.state.db_path, write=True) as conn:
             existed = conn.execute(
                 "SELECT 1 FROM months WHERE month = ?", (month,)
             ).fetchone() is not None
@@ -131,9 +129,6 @@ def create_app(db_path: str | None = None) -> FastAPI:
                 normalized_orders=normalized,
                 payload_hash=payload_hash,
             )
-            conn.commit()
-        finally:
-            conn.close()
 
         return {
             "month": month,
@@ -151,8 +146,9 @@ def create_app(db_path: str | None = None) -> FastAPI:
     @app.get(f"{config.API_PREFIX}/months/{{month}}/report", tags=["report"])
     def month_report(month: str, request: Request):
         ingest.validate_month(month)
-        conn = db.connect(request.app.state.db_path)
-        try:
+        # 单事务读快照：重导进行期间整个报表要么基于旧月份、要么基于新月份，
+        # 不会在同一响应里混用替换前后的数据。
+        with db.session(request.app.state.db_path) as conn:
             month_row = conn.execute(
                 "SELECT * FROM months WHERE month = ?", (month,)
             ).fetchone()
@@ -167,17 +163,18 @@ def create_app(db_path: str | None = None) -> FastAPI:
                 )
             orders = db.list_orders_for_month(conn, month)
             items = [analysis.analyze_order(conn, o) for o in orders]
-        finally:
-            conn.close()
+            imported_at = month_row["imported_at"]
+            source = month_row["source"]
+            event_count = int(month_row["event_count"])
 
         log_definite = sum(1 for a in items if a["log_alone_convicts"])
         effective_definite = sum(1 for a in items if a["effective_convicts"])
         return {
             "month": month,
-            "imported_at": month_row["imported_at"],
-            "source": month_row["source"],
+            "imported_at": imported_at,
+            "source": source,
             "order_count": len(items),
-            "event_count": int(month_row["event_count"]),
+            "event_count": event_count,
             "summary": {
                 "log_alone_definite_violations": log_definite,
                 "effective_definite_violations": effective_definite,
@@ -200,8 +197,8 @@ def create_app(db_path: str | None = None) -> FastAPI:
         ),
     ):
         ingest.validate_month(month)
-        conn = db.connect(request.app.state.db_path)
-        try:
+        violation_orders: list[dict] = []
+        with db.session(request.app.state.db_path) as conn:
             month_row = conn.execute(
                 "SELECT 1 FROM months WHERE month = ?", (month,)
             ).fetchone()
@@ -215,7 +212,6 @@ def create_app(db_path: str | None = None) -> FastAPI:
                     },
                 )
             orders = db.list_orders_for_month(conn, month)
-            violation_orders: list[dict] = []
             for order_row in orders:
                 analyzed = analysis.analyze_order(conn, order_row)
                 if basis == "log":
@@ -227,8 +223,6 @@ def create_app(db_path: str | None = None) -> FastAPI:
                     violation_orders.append(
                         analysis.violation_item(analyzed, basis="effective")
                     )
-        finally:
-            conn.close()
 
         return {
             "month": month,
@@ -245,8 +239,7 @@ def create_app(db_path: str | None = None) -> FastAPI:
 
     @app.get(f"{config.API_PREFIX}/orders/{{order_no}}", tags=["order"])
     def order_detail(order_no: str, request: Request):
-        conn = db.connect(request.app.state.db_path)
-        try:
+        with db.session(request.app.state.db_path) as conn:
             order_row = db.get_order_by_no(conn, order_no)
             if order_row is None:
                 raise HTTPException(
@@ -254,16 +247,13 @@ def create_app(db_path: str | None = None) -> FastAPI:
                     detail={"error_code": "ORDER_NOT_FOUND", "order_no": order_no},
                 )
             return analysis.analyze_order(conn, order_row)
-        finally:
-            conn.close()
 
     @app.get(
         f"{config.API_PREFIX}/orders/{{order_no}}/supplement-batches",
         tags=["supplement"],
     )
     def list_supplement_batches(order_no: str, request: Request):
-        conn = db.connect(request.app.state.db_path)
-        try:
+        with db.session(request.app.state.db_path) as conn:
             order_row = db.get_order_by_no(conn, order_no)
             if order_row is None:
                 raise HTTPException(
@@ -275,14 +265,14 @@ def create_app(db_path: str | None = None) -> FastAPI:
             for b in batches:
                 rels = db.list_relations(conn, int(b["id"]))
                 result.append(analysis._batch_dict(b, rels))
-            return {
-                "order_no": order_no,
-                "effective_version": int(order_row["effective_version"]),
-                "current_batch_id": order_row["current_batch_id"],
-                "batches": result,
-            }
-        finally:
-            conn.close()
+            effective_version = int(order_row["effective_version"])
+            current_batch_id = order_row["current_batch_id"]
+        return {
+            "order_no": order_no,
+            "effective_version": effective_version,
+            "current_batch_id": current_batch_id,
+            "batches": result,
+        }
 
     @app.post(
         f"{config.API_PREFIX}/orders/{{order_no}}/supplement-batches",
@@ -292,18 +282,32 @@ def create_app(db_path: str | None = None) -> FastAPI:
     def submit_supplement_batch(
         order_no: str, body: SupplementBatchIn, request: Request
     ):
-        """整批换报至多 6 条事件先后关系。
+        """整批换报至多 6 条事件先后关系（与月度重导并发安全）。
 
-        * 与日志联合后无环（存在同时符合日志和补证的顺序）才整批生效，
-          并替换该单现行补证、版本号 +1；
-        * 否则整批退回（落一条 ``rejected`` 审计记录），现行生效数据不变，
-          查询结果沿用原数据。
+        并发口径（月度日志重导可能在本请求处理期间发生）：
+
+        * 整个处理在一个 ``BEGIN IMMEDIATE`` 写事务内，与月度重导的写事务
+          由 SQLite 串行化。拿锁后**按工单号重新读取当前工单及其事件**——
+          若重导已先提交，这里读到的必然是新日志：
+            - 工单号在新月份中已不存在 -> 404，且不向任何工单写入该批；
+            - 新日志下批次矛盾（联合后有环）-> 409 退回并留 rejected 档，
+              该单现行补证照旧；
+            - 新日志下仍相容 -> 201，批次挂在新日志的同一工单号上并生效，
+              响应按本批生效那一刻的数据生成；
+          若补证先拿锁，则重导等待本事务提交后再整月替换、照常清掉旧批次。
+        * 所有响应数据在提交前物化为普通 dict；即便提交后、回包前工单又被
+          下一次重导移除，回包仍描述本批生效时的数据（HTTP 成功不依赖工单
+          之后是否仍存在）。
         """
 
-        conn = db.connect(request.app.state.db_path)
-        try:
+        relations = [r.model_dump() for r in body.relations]
+
+        # write=True -> BEGIN IMMEDIATE：若重导正持有写锁，这里在 busy_timeout
+        # 内等待；重导提交后才拿锁，因此下面读到的一定是拿锁时刻的最新数据。
+        with db.session(request.app.state.db_path, write=True) as conn:
             order_row = db.get_order_by_no(conn, order_no)
             if order_row is None:
+                # 工单已被（先生效的）月度重导移除：未找到，且不新增任何批次。
                 raise HTTPException(
                     status_code=404,
                     detail={"error_code": "ORDER_NOT_FOUND", "order_no": order_no},
@@ -313,7 +317,6 @@ def create_app(db_path: str | None = None) -> FastAPI:
             events = analysis._to_events(event_rows)
             event_index = {ev.event_no: i for i, ev in enumerate(events)}
 
-            relations = [r.model_dump() for r in body.relations]
             errors: list[str] = []
             seen_pairs: set[tuple[str, str]] = set()
             for pos, rel in enumerate(relations):
@@ -372,10 +375,11 @@ def create_app(db_path: str | None = None) -> FastAPI:
                     note=body.note,
                     reason=reason,
                 )
+                # 退回档先单独落库提交；current_batch_id / effective_version
+                # 不动，所有查询继续读到原已生效数据。提交后再抛 409，避免
+                # 会话的异常回滚把审计记录一起回滚掉。
+                effective_relations = analysis._current_relation_dicts(conn, order_row)
                 conn.commit()
-                # 关键：order_row 仍指向旧 current_batch_id / 旧版本，
-                # 分析结果与换报前完全一致（查询沿用原结果）。
-                unchanged = analysis.analyze_order(conn, order_row)
                 raise HTTPException(
                     status_code=409,
                     detail={
@@ -384,9 +388,9 @@ def create_app(db_path: str | None = None) -> FastAPI:
                         "batch_id": rejected_id,
                         "cycle_event_nos": cycle_event_nos,
                         "order_no": order_no,
-                        "effective_version": unchanged["effective_version"],
+                        "effective_version": int(order_row["effective_version"]),
                         "current_batch_id": order_row["current_batch_id"],
-                        "effective_relations": unchanged["current_relations"],
+                        "effective_relations": effective_relations,
                         "note": "该批已退回并记录为 rejected；工单继续使用原已生效数据",
                     },
                 )
@@ -403,11 +407,12 @@ def create_app(db_path: str | None = None) -> FastAPI:
             new_version = db.activate_batch(
                 conn, int(order_row["id"]), batch_id
             )
-            conn.commit()
 
+            # 在同一事务内、提交之前物化完整响应。此后即便工单在回包前被
+            # 另一次重导移除，本响应仍按本批生效时的数据返回。
             refreshed = db.get_order_by_no(conn, order_no)
             result = analysis.analyze_order(conn, refreshed)
-            return {
+            response = {
                 "batch_id": batch_id,
                 "order_no": order_no,
                 "status": "accepted",
@@ -420,8 +425,8 @@ def create_app(db_path: str | None = None) -> FastAPI:
                 "minimal_evidence": result["minimal_evidence"],
                 "order": result,
             }
-        finally:
-            conn.close()
+        # 离开 with 块即提交（写锁释放，等待中的重导此时才能继续）。
+        return response
 
     return app
 

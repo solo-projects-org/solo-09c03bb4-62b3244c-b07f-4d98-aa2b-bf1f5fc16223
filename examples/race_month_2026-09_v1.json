@@ -1,0 +1,27 @@
+{
+  "month": "2026-09",
+  "source": "race-demo-v1-initial-export",
+  "description": "重导/补证交错演示用：v1 初始月度日志。WO-RACE-001 的 E1(返工,MES) 与 E2(复检合格,QMS) 同分钟跨系统，日志不规定先后。",
+  "orders": [
+    {
+      "order_no": "WO-RACE-001",
+      "title": "交错演示单-初始日志（同分钟跨系统歧义）",
+      "meta": {"scenario": "reimport_supplement_interleave"},
+      "events": [
+        {"event_no": "RA-E1", "source_system": "MES", "serial_no": 101, "event_type": "rework", "minute_utc": "2026-09-01T08:00:00Z"},
+        {"event_no": "RA-E2", "source_system": "QMS", "serial_no": 201, "event_type": "reinspection_pass", "minute_utc": "2026-09-01T08:00:00Z"},
+        {"event_no": "RA-E3", "source_system": "MES", "serial_no": 102, "event_type": "release", "minute_utc": "2026-09-01T08:02:00Z"}
+      ]
+    },
+    {
+      "order_no": "WO-RACE-002",
+      "title": "交错演示单-用于验证批次不会挂错工单",
+      "meta": {"scenario": "no_cross_order_attachment"},
+      "events": [
+        {"event_no": "RB-E1", "source_system": "MES", "serial_no": 301, "event_type": "rework", "minute_utc": "2026-09-03T10:00:00Z"},
+        {"event_no": "RB-E2", "source_system": "QMS", "serial_no": 401, "event_type": "reinspection_pass", "minute_utc": "2026-09-03T10:00:00Z"},
+        {"event_no": "RB-E3", "source_system": "ERP", "serial_no": 501, "event_type": "release", "minute_utc": "2026-09-03T10:05:00Z"}
+      ]
+    }
+  ]
+}

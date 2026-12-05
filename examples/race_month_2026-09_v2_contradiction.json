@@ -1,0 +1,27 @@
+{
+  "month": "2026-09",
+  "source": "race-demo-v2-contradictory-reimport",
+  "description": "重导/补证交错演示用：v2 新日志把 RA-E2(复检合格) 调整到 08:01，于是日志强制 RA-E1(08:00) < RA-E2(08:01)；补证批 race_batch_contradicts_new_log.json 要求 RA-E2 < RA-E1，在新日志下成环，必须 409 退回。",
+  "orders": [
+    {
+      "order_no": "WO-RACE-001",
+      "title": "交错演示单-重导后新日志（补证与新日志成环）",
+      "meta": {"scenario": "reimport_supplement_interleave"},
+      "events": [
+        {"event_no": "RA-E1", "source_system": "MES", "serial_no": 101, "event_type": "rework", "minute_utc": "2026-09-01T08:00:00Z"},
+        {"event_no": "RA-E2", "source_system": "QMS", "serial_no": 201, "event_type": "reinspection_pass", "minute_utc": "2026-09-01T08:01:00Z"},
+        {"event_no": "RA-E3", "source_system": "MES", "serial_no": 102, "event_type": "release", "minute_utc": "2026-09-01T08:02:00Z"}
+      ]
+    },
+    {
+      "order_no": "WO-RACE-002",
+      "title": "交错演示单-用于验证批次不会挂错工单",
+      "meta": {"scenario": "no_cross_order_attachment"},
+      "events": [
+        {"event_no": "RB-E1", "source_system": "MES", "serial_no": 301, "event_type": "rework", "minute_utc": "2026-09-03T10:00:00Z"},
+        {"event_no": "RB-E2", "source_system": "QMS", "serial_no": 401, "event_type": "reinspection_pass", "minute_utc": "2026-09-03T10:00:00Z"},
+        {"event_no": "RB-E3", "source_system": "ERP", "serial_no": 501, "event_type": "release", "minute_utc": "2026-09-03T10:05:00Z"}
+      ]
+    }
+  ]
+}

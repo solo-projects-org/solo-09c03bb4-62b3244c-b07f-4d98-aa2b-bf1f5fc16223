@@ -1,0 +1,17 @@
+{
+  "month": "2026-09",
+  "source": "race-demo-v3-order-removed-reimport",
+  "description": "重导/补证交错演示用：v3 新日志不再包含 WO-RACE-001（该单在新导出中被移除），只保留 WO-RACE-002。对 WO-RACE-001 的补证若在此重导之后拿锁，必须返回 404 且任何工单都不新增该批。",
+  "orders": [
+    {
+      "order_no": "WO-RACE-002",
+      "title": "交错演示单-用于验证批次不会挂错工单",
+      "meta": {"scenario": "no_cross_order_attachment"},
+      "events": [
+        {"event_no": "RB-E1", "source_system": "MES", "serial_no": 301, "event_type": "rework", "minute_utc": "2026-09-03T10:00:00Z"},
+        {"event_no": "RB-E2", "source_system": "QMS", "serial_no": 401, "event_type": "reinspection_pass", "minute_utc": "2026-09-03T10:00:00Z"},
+        {"event_no": "RB-E3", "source_system": "ERP", "serial_no": 501, "event_type": "release", "minute_utc": "2026-09-03T10:05:00Z"}
+      ]
+    }
+  ]
+}

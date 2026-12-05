@@ -1,0 +1,7 @@
+{
+  "submitted_by": "qc-race",
+  "note": "交错演示：相容补证（RA-E2 复检合格早于 RA-E1 返工）。无论 v1 还是 v4 日志，联合后均无环，重导后重新校验仍应 201 生效。",
+  "relations": [
+    {"before_event_no": "RA-E2", "after_event_no": "RA-E1"}
+  ]
+}

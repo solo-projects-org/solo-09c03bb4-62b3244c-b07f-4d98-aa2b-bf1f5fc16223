@@ -82,15 +82,26 @@
   `conviction_package`（在「日志 + 最小子集」约束下的一个拓扑序列、
   序列中每个违规放行的事件号/位置/原因/定位事件），可直接作为复核凭据。
 
-### 1.5 并发与「同一份已生效数据」
+### 1.5 并发与「同一份已生效数据」（含月度重导 × 补证交错）
 
-- SQLite 启用 WAL、`foreign_keys=ON`、`busy_timeout=30s`；写为短事务，
-  补证接受时「插批次 + 插关系 + 切换 current_batch_id + 版本号」在同一
-  事务内提交，不存在半批生效；
-- 每个请求新建连接；工单分析以读取时刻取得的 `orders` 行
-  （含 `current_batch_id`、`effective_version`）为锚点加载其事件与现行
-  关系，单次响应内部使用同一生效版本；读不阻塞写、写不阻塞读。
-- 已用 `scripts/concurrency_check.py` 实测（见第 7 节）。
+- SQLite 启用 WAL、`foreign_keys=ON`、`busy_timeout=30s`；
+- **所有写操作（月度重导、补证提交）统一走 `BEGIN IMMEDIATE` 立即写事务**
+  （`db.session(..., write=True)`），由 SQLite 把两类写操作**全局串行化**：
+  后到的写事务在 `busy_timeout` 内等锁，先到的事务提交后才拿锁；
+- 补证事务**拿锁后按工单号重新读取当前工单及其事件再校验**，因此与月度
+  重导交错时只会基于「拿锁时刻的最新日志」判定，从根上消除「按旧日志
+  校验、却在新日志下生效」以及「批次挂到被删后 rowid 被复用的别的工单」：
+  - **重导先生效**：补证等锁后读到的必然是新日志——工单号已不在新月份
+    则 `404 ORDER_NOT_FOUND` 且**不向任何工单写入该批**；新日志下成环则
+    `409` 留档退回、该单现行补证照旧；仍相容则 `201` 正常生效；
+  - **补证先生效**：重导等补证提交后再整月替换，照常级联清除旧批次；
+  - 成功回包在补证事务**提交前物化为普通 dict**，即使提交后、回包前工单
+    又被下一次重导移除，`201` 回包仍按本批生效时的数据生成；
+- **读操作走单事务快照会话**（`db.session(write=False)`）：一个响应内的
+  多条查询锚定同一份 WAL 快照，重导持锁期间工单详情与违规清单照常返回
+  重导前或重导后的完整一致数据，不会读到半批替换；读不阻塞写、写不阻塞读；
+- 已用 `scripts/concurrency_check.py`（同单换报并发）与
+  `scripts/interleave_check.py`（重导/补证多线程交错）实测（见第 7 节）。
 
 ---
 
@@ -99,9 +110,9 @@
 ```
 /workspace
 ├── app/                     # FastAPI 服务
-│   ├── main.py              # 路由、请求校验、换报事务与 409 退回
+│   ├── main.py              # 路由、请求校验、换报写事务（BEGIN IMMEDIATE）与 409 退回
 │   ├── domain.py            # 偏序构造、子集 DP、环检测、最小见证、违规扫描
-│   ├── db.py                # SQLite 连接/建表/月度替换导入/批次写入
+│   ├── db.py                # SQLite 连接/建表/事务会话/月度替换导入/批次写入
 │   ├── ingest.py            # 月度日志语义校验与归一化（含中文类型别名）
 │   ├── schemas.py           # Pydantic 请求模型（12 事件 / 6 关系上限）
 │   ├── analysis.py          # DB 行 -> 单工单核查结论 / 清单条目装配
@@ -112,11 +123,14 @@
 │   └── sample_month_2026-12.json   # 2 单 / 4 事件，验证按月隔离
 ├── examples/
 │   ├── requests.sh          # 一键可试跑全流程 curl 脚本
+│   ├── race_requests.sh     # 月度重导 × 补证交错全分支试跑脚本（新增）
 │   ├── show_violations.py   # 违规清单紧凑表格格式化
+│   ├── race_*.json          # 交错演示 4 版月度日志 v1~v4 与 2 个补证批（新增）
 │   └── batch_*.json         # 各换报场景的请求载荷（含矛盾/超限/未知事件）
 ├── scripts/
-│   └── concurrency_check.py # 换报并发读一致性自测
-├── tests/                   # pytest：33 个用例（算法 + API 全流程 + CLI）
+│   ├── concurrency_check.py # 换报并发读一致性自测
+│   └── interleave_check.py  # 重导/补证多线程交错不变量压测（新增）
+├── tests/                   # pytest：共 40 个用例（算法 + API 全流程 + CLI + 交错并发）
 ├── deploy/entrypoint.sh     # 容器入口（AUTO_SEED=1 时自动播种样例）
 ├── Dockerfile
 ├── docker-compose.yml       # quality-api 服务 + 命名卷 + 健康检查 + seed profile
@@ -216,7 +230,35 @@ curl -sS "$BASE/api/v1/orders/WO-2026-11-006/supplement-batches" | python3 -m js
 请求体也支持中文事件类型（`返工` / `复检合格` / `放行`）与
 `2026-11-03 09:00` 等时间写法，服务端归一化。
 
-### 4.3 API 一览
+### 4.3 月度重导 × 补证交错试跑（本次修复重点）
+
+```bash
+# 顺序化、确定性地走完全部交错分支（不依赖线程时序）
+bash examples/race_requests.sh
+BASE_URL=http://host:8000 bash examples/race_requests.sh
+
+# 真实多线程交错压测（1 个重导 + 3 个补证 + 4 个读线程，默认 15s）
+python3 scripts/interleave_check.py http://127.0.0.1:8000 15
+```
+
+`race_requests.sh` 使用独立演示月份 `2026-09`（不影响 11/12 样例），配合
+`examples/race_*.json` 的 4 版月度日志，逐条覆盖修复口径：
+
+| 步骤 | 交错情形 | 预期结果 |
+|---|---|---|
+| A | v1 初始日志 + 相容补证 | `201` 生效，版本 1 |
+| B | 重导 v2（新日志强制 `RA-E1<RA-E2`）后提交同一补证 | `409 SUPPLEMENT_INCONSISTENT`，环 `RA-E1→RA-E2→RA-E1`，留档 rejected，现行补证照旧 |
+| C | 重导 v3（`WO-RACE-001` 被移除）后提交补证 | `404 ORDER_NOT_FOUND`，且 `WO-RACE-002` 批次历史为空（任何工单都不新增该批） |
+| D | 重导 v4（仍为同分钟歧义）后提交相容补证 | `201` 照常生效 |
+| E | 补证先生效（版本 2）后再重导 v4 | 重导整月替换、旧批次被级联清除、版本归零 |
+| F | 重导完成后的清单 / 详情 / 历史 | 按新日志及其生效补证出数 |
+
+四份日志的差异仅在 `WO-RACE-001`：v1/v4 中 `RA-E1`(返工,MES) 与
+`RA-E2`(复检合格,QMS) 同分钟跨系统、日志不规定先后；v2 把 `RA-E2`
+挪到后一分钟，使 `RA-E1<RA-E2` 成为强制边（补证 `RA-E2<RA-E1` 因此成环）；
+v3 直接移除该单。`WO-RACE-002` 全程保留，用于验证批次不会挂错工单。
+
+### 4.4 API 一览
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
@@ -262,7 +304,7 @@ curl -sS "$BASE/api/v1/orders/WO-2026-11-006/supplement-batches" | python3 -m js
 
 ## 6. 测试与自测
 
-### 6.1 自动化测试（pytest，33 个用例）
+### 6.1 自动化测试（pytest，40 个用例）
 
 ```bash
 pip install -r requirements-dev.txt
@@ -274,21 +316,28 @@ python -m pytest -q
 `R P R P L`）、环检测、最小见证的单条/双链/不足三种情形、
 12 事件满额性能（<2s）；API 全流程（导入计数、两种口径清单、
 002/003 最小子集、006 退回不变与重报、422/404、中文类型、
-整月重导重置补证）；CLI 播种。
+整月重导重置补证）；CLI 播种；**新增 `test_race_interleave.py` 的
+7 个重导/补证交错回归用例**——用独立连接手动持有 `BEGIN IMMEDIATE`
+写锁，确定性强制「重导持锁 → 补证等锁 → 重导提交 → 补证按新日志
+重校验」时序，覆盖矛盾批 409、工单移除 404 且不新增批次、相容批 201、
+rowid 复用不挂错单、补证先生效后被重导清除、重导期间读一致快照、
+回包前工单被移除仍按生效时数据返回。
 
 ### 6.2 本次实测记录（本环境，2026-12-05）
 
 | 核对项 | 命令 | 结果 |
 |---|---|---|
-| 单元 + 接口 + CLI 测试 | `/tmp/gsb-venv/bin/python -m pytest -q` | **33 passed**（约 2s） |
-| 全流程试跑脚本（真实 uvicorn + 临时 SQLite） | `bash examples/requests.sh` | **exit=0**；HTTP 序列 201/201 → 200 → 201/201 → **409** → 200/200 → **422/422** → **404** → 201；最终 11 月 effective 清单 6 单、log 清单 3 单，凭据与第 5 节预期逐一相符 |
-| 409 退回体 | 见 `examples/requests.sh` 日志 | `error_code=SUPPLEMENT_INCONSISTENT`，`cycle_event_nos=["1106-E1","1106-E3","1106-E1"]`，`effective_version=0`、`effective_relations=[]` |
-| 并发一致性 | `python scripts/concurrency_check.py http://127.0.0.1:8000 10` | 6 读线程 ×3 接口各 133 轮、**0 错误/0 不一致**；4 写线程共 143 次相容批次全部 201（版本 1–143 均被读到）、7 次矛盾批全部 409；输出 `[PASS]` |
-| CLI / 容器入口播种 | `python -m app.cli seed ...`；`AUTO_SEED=1 bash deploy/entrypoint.sh ...` | 两份样例 9 单 / 36 事件落库；全新库自动建表；入口脚本本地模拟通过 |
-| 静态校验 | `python -m compileall app`、`bash -n`、PyYAML 解析 compose | 全部 OK；OpenAPI 注册 9 个路径 |
+| 单元 + 接口 + CLI + 交错测试 | `/tmp/gsb-venv/bin/python -m pytest -q` | **40 passed**（约 5s） |
+| 旧代码能否被新测试抓到 | 在 git HEAD 归档代码上跑 `test_race_interleave.py` | 矛盾批重校验、工单移除 404 两个关键用例**如期 FAIL**（旧实现误返 201 / 500），修复后转 PASS |
+| 原全流程试跑（真实 uvicorn + 临时 SQLite） | `bash examples/requests.sh` | **exit=0**；HTTP 序列 201/201 → 200 → 201/201 → **409** → 200/200 → **422/422** → **404** → 201，与修复前基线完全一致 |
+| 交错全分支试跑 | `bash examples/race_requests.sh` | **exit=0**；状态码 8×201 / 8×200 / **1×409** / **2×404**；409 环为 `RA-E1→RA-E2→RA-E1`，404 时另一工单批次历史为空 |
+| 重导/补证多线程交错压测 | `python scripts/interleave_check.py http://127.0.0.1:8002 15`（连跑 3 轮）+ 一轮 30s | 三轮全 `[PASS]`；30s 轮约 **9600** 个请求：读 200 共 8042、合法 404 共 647、补证 201/409/404 = 680/153/125、重导 240，**0 挂错工单 / 0 半批生效 / 0 脏读 / 0 异常状态** |
+| 同单换报并发一致性 | `python scripts/concurrency_check.py http://127.0.0.1:8000 10` | 6 读线程 ×3 接口各 229 轮、**0 错误/0 不一致**；写线程 89 次相容批全部 201（版本 1–89 均被读到）、5 次矛盾批全部 409；输出 `[PASS]` |
+| CLI / 容器入口播种 | `python -m app.cli seed ...`；`AUTO_SEED=1 sh deploy/entrypoint.sh ...` | 两份样例 9 单 / 36 事件落库；全新库自动建表；入口脚本本地模拟通过 |
+| 静态校验 | `python -m compileall app tests scripts`、`bash -n`、PyYAML 解析 compose | 全部 OK；OpenAPI 注册 9 个路径 |
 
-试跑完整输出保存在本机临时目录 `/tmp/gsb-runtime/requests-final.log`
-（不在仓库内）。
+试跑完整输出保存在本机临时目录 `/tmp/gsb-runtime/`（`requests-final.log`、
+`race-final.log`、`uvicorn*.log` 等，不在仓库内）。
 
 ### 6.3 Docker 说明（未完成的验证项，见第 8 节）
 
@@ -321,6 +370,13 @@ CLI 播种逻辑已在本机用 Python 3.11 实测；应用本体在真实 uvico
    依赖这一幂等重置特性。
 5. **SQLite + stdlib `sqlite3`**：零额外数据库服务、随 Compose 命名卷
    持久化、WAL 支持并发读；FastAPI 负责 HTTP/校验/文档。
+6. **写操作 `BEGIN IMMEDIATE` 全局串行 + 拿锁后按工单号重读校验（本次
+   修复核心）**：补证与月度重导不再可能互相穿插。补证事务拿写锁后才
+   读取工单/事件，因此校验基准必然是拿锁时刻的最新日志；以工单号
+   （而非缓存的行 id）为锚点，重导删除并重建工单（rowid 可能复用）也
+   不会把批次挂到别的工单。代价是同一时刻只允许一个写事务，但两者都是
+   毫秒级短事务、压测实测吞吐充足（30s 内 240 次整月重导 + 958 次补证），
+   且读路径走快照完全不被阻塞。响应在提交前物化，保证回包自洽。
 
 ---
 
@@ -345,8 +401,13 @@ CLI 播种逻辑已在本机用 Python 3.11 实测；应用本体在真实 uvico
 
 - 改动均在 `/workspace` 工作树（当前分支 `main`，未提交；按约定
   未经明确要求不执行 git commit）。
-- 已核对：所有 Python 模块编译通过；`pytest` 33 项全绿；真实
-  uvicorn 上 `examples/requests.sh` 全流程 exit 0 且结论与样例预期
-  逐条一致；并发冒烟 `[PASS]`；Compose YAML 与 shell 语法校验通过；
-  仓库内无遗留 SQLite 运行库（`data/` 仅保留两份样例 JSON，
+- 已核对：所有 Python 模块编译通过；`pytest` **40 项全绿**（含 7 个
+  交错并发回归，且已验证它们在修复前代码上如期失败）；真实 uvicorn 上
+  `examples/requests.sh` 与新增 `examples/race_requests.sh` 均 exit 0；
+  多线程交错压测连跑 3 轮 + 30s 长测全部 `[PASS]`，原同单换报并发冒烟
+  仍 `[PASS]`；CLI 播种与容器入口本地模拟通过；Compose YAML 与 shell
+  语法校验通过；仓库内无遗留 SQLite 运行库（`data/` 仅保留样例 JSON，
   `*.db` 已在 `.gitignore` / `.dockerignore` 中排除）。
+- API 路径、请求/响应字段与错误码格式保持不变；SQLite 仍用原 Compose
+  命名卷 `gsb-quality-db`（容器内 `/data/quality.db`），无表结构变更，
+  旧卷可直接挂载使用。
